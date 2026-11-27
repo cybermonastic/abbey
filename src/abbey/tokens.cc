@@ -406,8 +406,8 @@ Token TextTokenReader::ReadToken(size_t namespace_id) {
     col = next_col;
     line = next_line;
 
-    if (expect_value) {
-        expect_value = false;
+    if (expect_value || value_reader) {
+        expect_value = value_reader ? true : false;
         if (std::isdigit(next) || next == '-' || next == '+') {
             std::string buffer;
             bool is_real = false;
@@ -481,6 +481,9 @@ Token TextTokenReader::ReadToken(size_t namespace_id) {
             }
             ConsumeWhitespace(true); // eat the closing "
             return Token::String(std::move(buffer));
+        } else if (value_reader && next == '}') {
+            ConsumeWhitespace(true);
+            return Token::EndStruct();
         } else {
             size_t symbol = ReadSymbol(namespace_id);     
             ConsumeWhitespace(false);
@@ -539,7 +542,6 @@ uint8_t GetPrefix(uint8_t byte) { return 0xE0 & byte; }
 uint8_t GetSuffix(uint8_t byte) { return 0x1F & byte; }
 
 TokenType GetTokenType(uint8_t byte, bool expect_key) {
-    uint8_t suffix = GetSuffix(byte);
     uint8_t prefix = GetPrefix(byte);
     if (prefix == TINY_INTEGER_PREFIX) {
         return TokenType::INTEGER;
@@ -547,6 +549,7 @@ TokenType GetTokenType(uint8_t byte, bool expect_key) {
     if (prefix == TINY_SYMBOL_PREFIX) {
         return expect_key ? TokenType::KEY : TokenType::ENUM;
     }
+    uint8_t suffix = GetSuffix(byte);
     if (prefix == BEGIN_PREFIX) {
         if (suffix == STRUCT_SUFFIX) {
             return TokenType::BEGIN_STRUCT;

@@ -12,8 +12,8 @@
 // For sample usage, see unit tests.
 //
 // The text reader and writer are hard-coded to a particular
-// syntax, which is json-like. Errors will be raised if
-// tokens do not occur in contexts which are valid syntax.
+// syntax, which is json-like. Some syntax checking is done
+// by the tokenizer, which makes error messages easier.
 // Whitespace is generally ignored, except that it is treated
 // as a separator between tokens. Strings may contain
 // whitespace (including newlines) without being broken up
@@ -33,7 +33,11 @@ inner:{
   real1: 0.00
   real2: 7.8965e-9
 }
-//  
+// 
+// The binary reader and writer assume the same logical
+// token sequences, but encode them in somewhat more
+// compressed format. In this format small enum values
+// and small integer values are particularly compressible. 
 */
 namespace abbey {
 
@@ -203,6 +207,7 @@ private:
     char next = 0;
     bool has_more;
     bool expect_value = false;
+    bool value_reader = false;
 
     void NextChar(); // updates next, next_line, next_col, has_more.
     void ConsumeWhitespace(bool advance_one);
@@ -214,6 +219,8 @@ private:
 public:
     TextTokenReader(const SymbolMap& symbol_map, std::istream& in);
     
+    // While value_reader is true, the TextTokenReader only accepts Enum, Integer, Real, String, and END_STRUCT.
+    void SetValueReader(bool set_value_reader) { expect_value = value_reader = set_value_reader; }
     bool HasMore() override { return has_more; }
 };
 

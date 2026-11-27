@@ -23,18 +23,23 @@ namespace abbey {
 /* Adds user messages loaded from file.
 // The first line of the file should be of the form:
 // lang_COUNTRY.codepage
-// e.g. en_US.UTF-8
+// 
+// e.g. 
+// locale: en_US.UTF-8 
 //
-// Every subsequent line should be of the form:
-// <message_id.N> <whitespace> <message>
+// Subsequent lines should be of the form:
+// <message_id.N> <message>
 //
 // <message> may include {n} arguments, where n is an integer, 0 <= n < N.
 // {n} arguments do not need to appear in sequence, but all values
 // from 0 to N-1 should be present.
 //
 // NOT THREADSAFE 
+// 
+// If 'ignore_failures' is set, error messages are output to 'debug'.
+// When 'debug' is null, 'cerr' is used.
 */
-void LoadUserMessages(std::string_view filename, bool ignore_failures);
+void LoadUserMessages(std::string_view filename, bool ignore_failures, std::ostream* debug);
 
 struct Locale {
     std::string id;
@@ -44,10 +49,10 @@ struct Locale {
 
 // Returns true if all messages currently loaded are valid and argument
 // counts are consistent with one another.
-// Otherwise returns false, and prints discrepancies to "out".
+// Otherwise returns false, and prints discrepancies to "debug".
 // All locales are compared against the 'reference' locale, which
 // should have all desired strings loaded.
-bool ValidateUserMessages(const Locale& reference, std::ostream& out);
+bool ValidateUserMessages(const Locale& reference, std::ostream& debug);
 
 // Wraps all of the information needed to write a localized string,
 // owning all data upon which it depends.

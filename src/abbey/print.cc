@@ -6,6 +6,13 @@
 #include <locale>
 #include <iomanip>
 #include <optional>
+#include <set>
+#include <fstream>
+#include <ranges>
+#include <algorithm>
+
+#include "abbey/error.h"
+#include "abbey/tokens.h"
 
 namespace abbey {
 
@@ -22,9 +29,144 @@ struct MessageInfo {
 };
 
 struct LocaleInfo {
+    std::string name;
     std::locale c_locale;
     // key is "<message_id>.<arg_count>".
     std::unordered_map<std::string, MessageInfo> messages;
+};
+
+class LocaleInfoSerialization {
+private:
+    size_t ns;
+    bool ignore_failures;
+    std::ostream& errors;
+
+    MessageInfo ParseMessageInfo(std::string_view msg_id, std::string msg_str, size_t arg_count) {
+        MessageInfo result;
+        result.message = msg_str;
+        std::string_view view = result.message;
+
+        try {
+            std::set<size_t> argument_ids;
+            size_t begin_span = 0;
+            size_t end_span = view.find("{");
+            while (end_span != std::string::npos) {
+                // Text span
+                result.spans.push_back({view.substr(begin_span, end_span), std::nullopt});
+
+                // Argument span
+                begin_span = end_span;
+                end_span = view.find("}", begin_span);
+                if (end_span == std::string::npos) {
+                    std::stringstream error_msg;
+                    error_msg << "Failed to parse message argument in '" << view << "' at offset " << begin_span << " for message id '" << msg_id << "'";
+                    THROW_SYSTEM_ERROR(error_msg.str());
+                }
+                ++end_span;
+                result.spans.push_back({view.substr(begin_span, end_span + 1), std::nullopt});
+
+                // parse the number of the argument.
+                std::string arg_number_text = std::string(view.substr(begin_span + 1, end_span));
+                try {
+                    size_t end;
+                    long arg_num = std::stol(arg_number_text, &end);
+                    if (end != arg_number_text.size()) {
+                        std::stringstream message;
+                        message << "Failed to parse argument number '" << arg_number_text << "' for message id '" << msg_id << "'";
+                        THROW_SYSTEM_ERROR(message.str());
+                    }
+                    // Check number is within valid range and not a duplicate
+                    if (arg_num < 0 || arg_num >= arg_count) {
+                        std::stringstream message;
+                        message << "Argument number '" << arg_num << "' is out of the range 0 - " << arg_count << " for message id '" << msg_id << "'";;
+                        THROW_SYSTEM_ERROR(message.str());
+                    }
+                    if (argument_ids.find(arg_num) != argument_ids.end()) {
+                        std::stringstream message;
+                        message << "Argument number '" << arg_num << "' is duplicated for message id '" << msg_id << "'";;
+                        THROW_SYSTEM_ERROR(message.str());
+                    }
+                    argument_ids.insert(arg_num);
+                    result.spans.back().argument_id = arg_num;
+                } catch (const std::invalid_argument&) {
+                    std::stringstream message;
+                    message << "Failed to parse argument number '" << arg_number_text << "' for message id '" << msg_id << "'";;
+                    THROW_SYSTEM_ERROR(message.str());
+                } catch (const std::out_of_range&) {
+                    std::stringstream message;
+                    message << "Number out of representable range: '" << arg_number_text << "' for message id '" << msg_id << "'";;
+                    THROW_SYSTEM_ERROR(message.str());
+                }
+                begin_span = end_span + 1;
+                end_span = view.find("}", begin_span);
+            }
+            if (begin_span != view.size()) {
+                // Final text span
+                result.spans.push_back({view.substr(begin_span, result.message.size()), std::nullopt});
+            }
+        } catch (const SystemError& e) {
+            if (!ignore_failures) throw e;
+            errors << MakeDebugable(e) << "\n";
+            result.spans.clear();
+            result.spans.push_back({view, std::nullopt});
+        }
+        return result;
+    }
+
+    size_t GetArgCount(std::string_view msg_id) {
+        try {
+            size_t arg_pos = msg_id.rfind(".");
+            if (arg_pos == std::string::npos) {
+                std::stringstream message;
+                message << "No argument count found for message id '" << msg_id << "'";
+                THROW_SYSTEM_ERROR(message.str());
+            }
+            std::string arg_str = std::string(msg_id.substr(arg_pos, msg_id.size() - arg_pos));
+            size_t arg_end;
+            long value = std::stol(arg_str, &arg_end);
+            if (arg_end != arg_str.size() || value < 0) {
+                std::stringstream message;
+                message << "Failed to parse message arg count '" << arg_str << "'";
+                THROW_SYSTEM_ERROR(message.str());
+            }
+            return value;
+        } catch (const SystemError& e) {
+            if (!ignore_failures) throw e;
+            errors << MakeDebugable(e) << "\n";
+            return 0;
+        }
+    }
+public:
+    LocaleInfoSerialization(SymbolMap& symbol_map, bool ignore_failures, std::ostream* debug) 
+    : ignore_failures(ignore_failures)
+    , errors(debug == nullptr ? std::cerr : *debug)
+    {
+        ns = symbol_map.DeclareNamespace();
+        symbol_map.CommitRegistrations();
+    }
+
+    LocaleInfo Deserialize(TextTokenReader& in) {
+        in.SetValueReader(true);
+        std::string locale_token = in.NextToken(ns, TokenType::STRING).ConsumeString();
+        
+        LocaleInfo result;
+        result.name = locale_token;
+        try {
+            result.c_locale = std::locale(locale_token);
+        } catch (std::runtime_error) {
+            std::stringstream error_msg;
+            error_msg << "Host system does not recognize locale '" << locale_token << "'";
+            THROW_SYSTEM_ERROR(error_msg.str());
+        }
+
+        while (in.HasMore()) {
+            std::string id_str = in.NextToken(ns, TokenType::STRING).ConsumeString();
+            size_t arg_count = GetArgCount(id_str);
+            result.messages[std::move(id_str)] = ParseMessageInfo(id_str, in.NextToken(ns, TokenType::STRING).ConsumeString(), arg_count);
+        }
+
+        return result;
+    }
 };
 
 struct LocalizationOwner {
@@ -130,17 +272,76 @@ const Locale& Locale::SYSTEM() {
     return system;
 }
   
-void LoadUserMessages(std::string_view filename, bool ignore_failures) {
-    // TODO: implement.
-    (void)filename;
-    (void)ignore_failures;
+void LoadUserMessages(std::string_view filename, bool ignore_failures, std::ostream* debug) {
+    SymbolMap symbol_map;
+    LocaleInfoSerialization deserializer(symbol_map, ignore_failures, debug);
+
+    std::string filename_str(filename);
+    std::ifstream input(filename_str);
+
+    TextTokenReader reader(symbol_map, input);
+
+    LocaleInfo info = deserializer.Deserialize(reader);
+
+    LocalizationOwner& owner = GetMutableSingletonLocalizationOwner();
+    owner.locale_infos[info.name] = std::move(info);
 }
 
-bool ValidateUserMessages(const Locale& reference, std::ostream& out) {
-    // TODO: implement.
-    (void)reference;
-    (void)out;
-    return true;
+bool ValidateUserMessages(const Locale& reference, std::ostream& debug) {
+    const LocaleInfo& reference_info = GetLocale(reference);
+    const LocalizationOwner& owner = GetMutableSingletonLocalizationOwner();
+
+    bool valid = true;
+
+    for (const auto& [id, info] : owner.locale_infos) {
+        if (id == reference.id || id == Locale::SYSTEM().id) continue;
+
+        debug << "validating string table for '" << info.name << "'.\n";
+
+        if (reference_info.messages.size() < info.messages.size()) {
+            debug << "String table for '" << info.name << "' (size " << info.messages.size() 
+                << ") is larger than for '" << reference_info.name << "' (size " << reference_info.messages.size() << ").\n";
+            valid = false;
+        }
+
+        std::vector<std::string> extra_messages;
+        for (const auto& message_id : std::views::keys(info.messages)) {
+            if (reference_info.messages.find(message_id) == reference_info.messages.end()) {
+                extra_messages.push_back(message_id);
+            }
+        }
+        if (!extra_messages.empty()) {
+            valid = false;
+            std::sort(extra_messages.begin(), extra_messages.end());
+            
+            for (const auto& message_id : extra_messages) {
+                debug << "String table contains extra message '" << message_id << "'.\n";
+            }
+        }
+
+        if (reference_info.messages.size() > info.messages.size()) {
+            debug << "String table for '" << info.name << "' (size " << info.messages.size() 
+                << ") is smaller than for '" << reference_info.name << "' (size " << reference_info.messages.size() << ").\n";
+            valid = false;
+        }
+
+        std::vector<std::string> missing_messages;
+        for (const auto& message_id : std::views::keys(reference_info.messages)) {
+            if (info.messages.find(message_id) == info.messages.end()) {
+                missing_messages.push_back(message_id);
+            }
+        }
+        if (!missing_messages.empty()) {
+            valid = false;
+            std::sort(missing_messages.begin(), missing_messages.end());
+            
+            for (const auto& message_id : missing_messages) {
+                debug << "String table is missing message '" << message_id << "'.\n";
+            }
+        }
+    }
+
+    return valid;
 }
 
 LocalizableMessage& LocalizableMessage::WithArg(const Printable& arg) {
