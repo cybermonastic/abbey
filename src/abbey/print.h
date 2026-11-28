@@ -22,13 +22,13 @@ namespace abbey {
 
 /* Adds user messages loaded from file.
 // The first line of the file should be of the form:
-// lang_COUNTRY.codepage
+// "lang_COUNTRY.codepage"
 // 
 // e.g. 
-// locale: en_US.UTF-8 
+// locale: "en_US.UTF-8" 
 //
 // Subsequent lines should be of the form:
-// <message_id.N> <message>
+// "<message_id.N>" "<message>"
 //
 // <message> may include {n} arguments, where n is an integer, 0 <= n < N.
 // {n} arguments do not need to appear in sequence, but all values
@@ -40,6 +40,7 @@ namespace abbey {
 // When 'debug' is null, 'cerr' is used.
 */
 void LoadUserMessages(std::string_view filename, bool ignore_failures, std::ostream* debug);
+void LoadUserMessages(std::istream& input, bool ignore_failures, std::ostream* debug);
 
 struct Locale {
     std::string id;

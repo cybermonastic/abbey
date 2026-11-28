@@ -19,8 +19,13 @@ namespace abbey {
 namespace {
 
 struct Span {
-    std::string_view text;
+    size_t start;
+    size_t end;
     std::optional<size_t> argument_id;
+
+    std::string_view Text(const std::string_view original) const {
+        return original.substr(start, end - start);
+    }
 };
 
 struct MessageInfo {
@@ -52,7 +57,9 @@ private:
             size_t end_span = view.find("{");
             while (end_span != std::string::npos) {
                 // Text span
-                result.spans.push_back({view.substr(begin_span, end_span), std::nullopt});
+                if (begin_span != end_span) {
+                    result.spans.push_back({begin_span, end_span, std::nullopt});
+                }
 
                 // Argument span
                 begin_span = end_span;
@@ -63,10 +70,10 @@ private:
                     THROW_SYSTEM_ERROR(error_msg.str());
                 }
                 ++end_span;
-                result.spans.push_back({view.substr(begin_span, end_span + 1), std::nullopt});
+                result.spans.push_back({begin_span, end_span, std::nullopt});
 
                 // parse the number of the argument.
-                std::string arg_number_text = std::string(view.substr(begin_span + 1, end_span));
+                std::string arg_number_text = std::string(view.substr(begin_span + 1, end_span - begin_span - 2));
                 try {
                     size_t end;
                     long arg_num = std::stol(arg_number_text, &end);
@@ -97,18 +104,18 @@ private:
                     message << "Number out of representable range: '" << arg_number_text << "' for message id '" << msg_id << "'";;
                     THROW_SYSTEM_ERROR(message.str());
                 }
-                begin_span = end_span + 1;
-                end_span = view.find("}", begin_span);
+                begin_span = end_span;
+                end_span = view.find("{", begin_span);
             }
             if (begin_span != view.size()) {
                 // Final text span
-                result.spans.push_back({view.substr(begin_span, result.message.size()), std::nullopt});
+                result.spans.push_back({begin_span, result.message.size(), std::nullopt});
             }
         } catch (const SystemError& e) {
             if (!ignore_failures) throw e;
             errors << MakeDebugable(e) << "\n";
             result.spans.clear();
-            result.spans.push_back({view, std::nullopt});
+            result.spans.push_back({0, view.size(), std::nullopt});
         }
         return result;
     }
@@ -121,12 +128,24 @@ private:
                 message << "No argument count found for message id '" << msg_id << "'";
                 THROW_SYSTEM_ERROR(message.str());
             }
-            std::string arg_str = std::string(msg_id.substr(arg_pos, msg_id.size() - arg_pos));
-            size_t arg_end;
-            long value = std::stol(arg_str, &arg_end);
-            if (arg_end != arg_str.size() || value < 0) {
+            // omit the '.'
+            std::string arg_str = std::string(msg_id.substr(arg_pos + 1, msg_id.size() - (arg_pos + 1)));
+            long value = 0;
+            try {
+                size_t arg_end;
+                value = std::stol(arg_str, &arg_end);
+                if (arg_end != arg_str.size() || value < 0) {
+                    std::stringstream message;
+                    message << "Failed to parse message arg count '" << arg_str << "'";
+                    THROW_SYSTEM_ERROR(message.str());
+                }
+            } catch (const std::invalid_argument&) {
                 std::stringstream message;
-                message << "Failed to parse message arg count '" << arg_str << "'";
+                message << "Failed to parse argument number '" << arg_str << "' attached to message id '" << msg_id << "'";
+                THROW_SYSTEM_ERROR(message.str());
+            } catch (const std::out_of_range&) {
+                std::stringstream message;
+                message << "Number out of representable range: '" << arg_str << "' attached to message id '" << msg_id << "'";
                 THROW_SYSTEM_ERROR(message.str());
             }
             return value;
@@ -272,19 +291,35 @@ const Locale& Locale::SYSTEM() {
     return system;
 }
   
-void LoadUserMessages(std::string_view filename, bool ignore_failures, std::ostream* debug) {
+void LoadUserMessages(std::istream& input, bool ignore_failures, std::ostream* debug) {
     SymbolMap symbol_map;
     LocaleInfoSerialization deserializer(symbol_map, ignore_failures, debug);
 
-    std::string filename_str(filename);
-    std::ifstream input(filename_str);
-
     TextTokenReader reader(symbol_map, input);
-
     LocaleInfo info = deserializer.Deserialize(reader);
 
     LocalizationOwner& owner = GetMutableSingletonLocalizationOwner();
     owner.locale_infos[info.name] = std::move(info);
+}
+
+void LoadUserMessages(std::string_view filename, bool ignore_failures, std::ostream* debug) {
+    std::string filename_str(filename);
+    std::ifstream input;
+
+    try {
+        try {
+            input.open(filename_str);
+        } catch (const std::exception& e) {
+            std::stringstream msg;
+            msg << "Failed to open file '" << filename_str << "': " << e.what();
+            THROW_SYSTEM_ERROR(msg.str());
+        }
+        LoadUserMessages(input, ignore_failures, debug);
+    } catch (const SystemError& e) {
+        std::stringstream msg;
+        msg << "Failed to load string table '" << filename_str << "'";
+        THROW_SYSTEM_ERROR_BECAUSE(msg.str(), e);
+    }
 }
 
 bool ValidateUserMessages(const Locale& reference, std::ostream& debug) {
@@ -393,11 +428,11 @@ std::ostream& LocalizableMessage::Localize(const Locale& locale, std::ostream& o
 
     const MessageInfo& message_info = found->second;
     for (const auto& span : message_info.spans) {
-        if (span.argument_id != std::nullopt && span.argument_id < args.size()) {
-            args[span.argument_id.value()]->Localize(locale, out);
+        if (span.argument_id != std::nullopt && *span.argument_id < args.size()) {
+            args[*span.argument_id]->Localize(locale, out);
             continue;
         }
-        out << span.text;
+        out << span.Text(message_info.message);
     }
 
     return out;

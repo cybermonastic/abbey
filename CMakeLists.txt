@@ -55,6 +55,17 @@ add_test(NAME print_system_scientific COMMAND abbey_test print system_scientific
 add_test(NAME print_system_string COMMAND abbey_test print system_string)
 add_test(NAME print_system_message COMMAND abbey_test print system_message)
 add_test(NAME print_debug COMMAND abbey_test print debug)
+add_test(NAME print_strings_load COMMAND abbey_test print strings_load)
+add_test(NAME print_strings_no_count COMMAND abbey_test print strings_no_count)
+add_test(NAME print_strings_bad_count COMMAND abbey_test print strings_bad_count)
+add_test(NAME print_strings_bad_placeholder COMMAND abbey_test print strings_bad_placeholder)
+add_test(NAME print_strings_bad_number COMMAND abbey_test print strings_bad_number)
+add_test(NAME print_strings_negative_number COMMAND abbey_test print strings_negative_number)
+add_test(NAME print_strings_large_number COMMAND abbey_test print strings_large_number)
+add_test(NAME print_strings_duplicate_number COMMAND abbey_test print strings_duplicate_number)
+add_test(NAME print_strings_validate COMMAND abbey_test print strings_validate)
+add_test(NAME print_strings_fail_validate COMMAND abbey_test print strings_fail_validate)
+
 # error
 add_test(NAME error_system COMMAND abbey_test error system)
 add_test(NAME error_system_with_cause COMMAND abbey_test error system_with_cause)

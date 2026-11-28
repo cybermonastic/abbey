@@ -1,0 +1,8 @@
+"en_US.UTF-8"
+
+"jack.0" "Jack"
+"jill.0" "Jill"
+"hello.1" "{0} said, \"Hello World!\""
+"fox.0" "The quick brown fox jumped over the white rabbit."
+"fox.1" "The quick brown fox jumped over {0}."
+"jump.2" "{0} jumped over {1}."

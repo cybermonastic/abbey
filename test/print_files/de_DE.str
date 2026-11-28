@@ -1,0 +1,8 @@
+"de_DE.UTF-8"
+
+"jack.0" "Hans"
+"jill.0" "Grete"
+"hello.1" "{0} hat gesagt: „Hallo Welt!“"
+"fox.0" "Der schnelle braune Fuchs ist über das weiße Kaninchen gesprungen."
+"fox.1" "Der schnelle braune Fuchs ist über {0} gesprungen."
+"jump.2" "{0} ist über {1} gesprungen."
